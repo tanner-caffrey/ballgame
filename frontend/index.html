@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ballgame</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #111118;
+            color: #e0e0e0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 700;
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            color: #ccc;
+            margin-bottom: 16px;
+        }
+        #scoreboard {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            margin-bottom: 12px;
+        }
+        .team-block { text-align: center; }
+        .team-name {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            margin-bottom: 2px;
+        }
+        .team-score-num { font-size: 2rem; font-weight: 700; }
+        .home-color { color: #5b8dd9; }
+        .away-color { color: #d95b5b; }
+        #turn-info {
+            text-align: center;
+            color: #555;
+            font-size: 0.8rem;
+        }
+        #turn-display { font-size: 1.2rem; color: #888; }
+        #turns-remaining { font-size: 0.75rem; }
+        #status {
+            color: #555;
+            font-size: 0.8rem;
+            margin-bottom: 8px;
+        }
+        canvas {
+            border: 1px solid #222;
+            border-radius: 6px;
+        }
+        #events {
+            margin-top: 12px;
+            max-width: 800px;
+            width: 100%;
+            max-height: 160px;
+            overflow-y: auto;
+            font-size: 0.82rem;
+            color: #666;
+        }
+        .event {
+            padding: 4px 0;
+            border-bottom: 1px solid #1a1a22;
+        }
+        .event.goal { color: #8bc48b; font-weight: 600; }
+        .event.game-over { color: #d4a85b; font-weight: 600; }
+        .event.rejected { color: #6f6c87; font-style: italic; }
+        .event.collect { color: #7bb4d4; }
+        .event.deflect { color: #c07bd4; font-style: italic; }
+        .event.bounce { color: #6f6c87; }
+    </style>
+</head>
+<body>
+    <h1>Ballgame</h1>
+    <div id="scoreboard">
+        <div class="team-block">
+            <div class="team-name home-color">Home</div>
+            <div class="team-score-num home-color" id="home-score">0</div>
+        </div>
+        <div id="turn-info">
+            <div id="turn-display">--</div>
+            <div id="turns-remaining">--</div>
+        </div>
+        <div class="team-block">
+            <div class="team-name away-color">Away</div>
+            <div class="team-score-num away-color" id="away-score">0</div>
+        </div>
+    </div>
+    <div id="status">Connecting...</div>
+    <canvas id="field"></canvas>
+    <div id="events"></div>
+
+    <script>
+        const canvas = document.getElementById('field');
+        const ctx = canvas.getContext('2d');
+
+        // Grid config
+        const COLS = 21;
+        const ROWS = 13;
+        const GOAL_W = 3;
+        const HEX_SIZE = 22;
+
+        // Flat-top hex geometry
+        const HEX_W = HEX_SIZE * 2;
+        const HEX_H = Math.sqrt(3) * HEX_SIZE;
+        const HORIZ = HEX_SIZE * 1.5;
+        const VERT = HEX_H;
+        const PAD = 10;
+
+        // Canvas sizing
+        canvas.width = PAD * 2 + HORIZ * (COLS - 1) + HEX_W;
+        canvas.height = PAD * 2 + VERT * ROWS + HEX_H * 0.5;
+
+        const COLORS = {
+            bg: '#111118',
+            hex: '#181824',
+            hexStroke: 'rgba(255,255,255,0.04)',
+            center: 'rgba(255,255,255,0.08)',
+            ball: '#e8e8e8',
+            home: '#5b8dd9',
+            away: '#d95b5b',
+            goalHome: 'rgba(91,141,217,0.12)',
+            goalAway: 'rgba(217,91,91,0.12)',
+        };
+
+        let prevState = null;
+        let currentState = null;
+        let lastStateTime = 0;
+        let turnDuration = 1000;
+        let events = [];
+
+        function lerp(a, b, t) {
+            return a + (b - a) * Math.min(1, Math.max(0, t));
+        }
+
+        // Offset (col, row) to pixel center for flat-top hex
+        function offsetToPixel(col, row) {
+            const x = PAD + HEX_SIZE + col * HORIZ;
+            const y = PAD + HEX_H / 2 + row * VERT + (col % 2 === 1 ? VERT / 2 : 0);
+            return [x, y];
+        }
+
+        // Axial (q, r) to offset (col, row) — flat-top, odd-q
+        function axialToOffset(q, r) {
+            return [q, r + Math.floor(q / 2)];
+        }
+
+        // Axial to pixel
+        function hexToPixel(q, r) {
+            const [col, row] = axialToOffset(q, r);
+            return offsetToPixel(col, row);
+        }
+
+        // Draw a single flat-top hexagon
+        function drawHex(cx, cy, size, fill, stroke) {
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+                const angle = Math.PI / 180 * (60 * i);
+                const x = cx + size * Math.cos(angle);
+                const y = cy + size * Math.sin(angle);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            if (fill) {
+                ctx.fillStyle = fill;
+                ctx.fill();
+            }
+            if (stroke) {
+                ctx.strokeStyle = stroke;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+
+        function drawField() {
+            ctx.fillStyle = COLORS.bg;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const goalTop = Math.floor((ROWS - GOAL_W) / 2);
+            const goalBottom = goalTop + GOAL_W;
+
+            for (let col = 0; col < COLS; col++) {
+                for (let row = 0; row < ROWS; row++) {
+                    const [cx, cy] = offsetToPixel(col, row);
+                    let fill = COLORS.hex;
+
+                    // Goal zones
+                    if (row >= goalTop && row < goalBottom) {
+                        if (col === 0) fill = COLORS.goalAway;
+                        else if (col === COLS - 1) fill = COLORS.goalHome;
+                    }
+
+                    drawHex(cx, cy, HEX_SIZE - 1, fill, COLORS.hexStroke);
+                }
+            }
+
+            // Center line
+            const centerCol = Math.floor(COLS / 2);
+            for (let row = 0; row < ROWS; row++) {
+                const [cx, cy] = offsetToPixel(centerCol, row);
+                drawHex(cx, cy, HEX_SIZE - 1, null, COLORS.center);
+            }
+        }
+
+        function drawEntity(px, py, color, label, radius, nameLabel) {
+            const r = radius || 9;
+
+            // Glow
+            ctx.beginPath();
+            ctx.arc(px, py, r + 4, 0, Math.PI * 2);
+            ctx.fillStyle = color + '20';
+            ctx.fill();
+
+            // Circle
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+
+            if (label !== undefined) {
+                ctx.fillStyle = '#fff';
+                ctx.font = '600 9px -apple-system, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, px, py);
+            }
+
+            if (nameLabel) {
+                ctx.fillStyle = 'rgba(255,255,255,0.65)';
+                ctx.font = '500 9px -apple-system, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillText(nameLabel, px, py + r + 3);
+            }
+        }
+
+        function playerInitials(p) {
+            // Two-letter initials from the first and last word of the name.
+            // Falls back to the numeric suffix from the id.
+            const nm = (p.name || '').trim();
+            if (nm) {
+                const parts = nm.split(/\s+/);
+                const first = parts[0][0] || '';
+                const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
+                return (first + last).toUpperCase();
+            }
+            const idx = p.id.split('_')[1];
+            return idx;
+        }
+
+        function render() {
+            drawField();
+            if (!currentState) {
+                requestAnimationFrame(render);
+                return;
+            }
+
+            const now = performance.now();
+            const elapsed = now - lastStateTime;
+            const t = Math.min(1, elapsed / turnDuration);
+
+            // Draw players
+            if (currentState.players) {
+                for (const cp of currentState.players) {
+                    const [cxNow, cyNow] = hexToPixel(cp.pos.q, cp.pos.r);
+                    let drawX = cxNow;
+                    let drawY = cyNow;
+
+                    if (prevState) {
+                        const pp = prevState.players.find(p => p.id === cp.id);
+                        if (pp) {
+                            const [pxPrev, pyPrev] = hexToPixel(pp.pos.q, pp.pos.r);
+                            drawX = lerp(pxPrev, cxNow, t);
+                            drawY = lerp(pyPrev, cyNow, t);
+                        }
+                    }
+
+                    const color = cp.team === 'home' ? COLORS.home : COLORS.away;
+                    const initials = playerInitials(cp);
+                    drawEntity(drawX, drawY, color, initials, 9, cp.name);
+                }
+            }
+
+            // Draw ball
+            if (currentState.ball) {
+                const [bxNow, byNow] = hexToPixel(
+                    currentState.ball.pos.q,
+                    currentState.ball.pos.r
+                );
+                let drawBX = bxNow;
+                let drawBY = byNow;
+
+                if (prevState && prevState.ball) {
+                    const [bxPrev, byPrev] = hexToPixel(
+                        prevState.ball.pos.q,
+                        prevState.ball.pos.r
+                    );
+                    drawBX = lerp(bxPrev, bxNow, t);
+                    drawBY = lerp(byPrev, byNow, t);
+                }
+
+                drawEntity(drawBX, drawBY, COLORS.ball, undefined, 5);
+            }
+
+            requestAnimationFrame(render);
+        }
+
+        function addEvent(text, cls = '') {
+            events.unshift({ text, cls });
+            if (events.length > 50) events.pop();
+            const container = document.getElementById('events');
+            container.innerHTML = events
+                .map(e => `<div class="event ${e.cls}">${e.text}</div>`)
+                .join('');
+        }
+
+        function connect() {
+            const wsUrl = `ws://${location.hostname || 'localhost'}:9876`;
+            const ws = new WebSocket(wsUrl);
+            document.getElementById('status').textContent = 'Connecting...';
+
+            ws.onopen = () => {
+                document.getElementById('status').textContent = 'Spectating';
+                ws.send(JSON.stringify({ type: 'spectate' }));
+            };
+
+            ws.onmessage = (evt) => {
+                const msg = JSON.parse(evt.data);
+
+                switch (msg.type) {
+                    case 'state':
+                        prevState = currentState;
+                        currentState = msg;
+                        lastStateTime = performance.now();
+                        document.getElementById('home-score').textContent = msg.score.home;
+                        document.getElementById('away-score').textContent = msg.score.away;
+                        document.getElementById('turn-display').textContent = msg.turn;
+                        document.getElementById('turns-remaining').textContent =
+                            `${msg.turns_remaining} remaining`;
+                        break;
+
+                    case 'goal': {
+                        const scorerPlayer = currentState && currentState.players
+                            ? currentState.players.find(p => p.id === msg.scorer)
+                            : null;
+                        const scorerName = scorerPlayer && scorerPlayer.name
+                            ? scorerPlayer.name
+                            : msg.scorer;
+                        addEvent(`GOAL — ${msg.team} scores! (${scorerName})`, 'goal');
+                        break;
+                    }
+
+                    case 'kick_rejected': {
+                        const kickerPlayer = currentState && currentState.players
+                            ? currentState.players.find(p => p.id === msg.player_id)
+                            : null;
+                        const kickerName = kickerPlayer && kickerPlayer.name
+                            ? kickerPlayer.name
+                            : msg.player_id;
+                        const prettyReason = (msg.reason || '').replace(/_/g, ' ');
+                        addEvent(`${kickerName} — kick rejected (${prettyReason})`, 'rejected');
+                        break;
+                    }
+
+                    case 'ball_collected': {
+                        const p = currentState && currentState.players
+                            ? currentState.players.find(pl => pl.id === msg.player_id)
+                            : null;
+                        const name = p && p.name ? p.name : msg.player_id;
+                        addEvent(`${name} collects the ball`, 'collect');
+                        break;
+                    }
+
+                    case 'ball_deflected': {
+                        const p = currentState && currentState.players
+                            ? currentState.players.find(pl => pl.id === msg.player_id)
+                            : null;
+                        const name = p && p.name ? p.name : msg.player_id;
+                        addEvent(`ball deflects off ${name}`, 'deflect');
+                        break;
+                    }
+
+                    case 'ball_bounced': {
+                        addEvent(`ball bounces (${msg.new_direction})`, 'bounce');
+                        break;
+                    }
+
+                    case 'game_over': {
+                        const winner = msg.winner
+                            ? `${msg.winner.toUpperCase()} wins`
+                            : 'Draw';
+                        document.getElementById('status').textContent =
+                            `Game Over — ${winner}`;
+                        addEvent(`Game Over. ${winner}.`, 'game-over');
+                        break;
+                    }
+
+                    case 'welcome':
+                        addEvent(`Connected as ${msg.role}`);
+                        break;
+                }
+            };
+
+            ws.onclose = () => {
+                document.getElementById('status').textContent = 'Disconnected';
+                setTimeout(connect, 2000);
+            };
+
+            ws.onerror = () => ws.close();
+        }
+
+        requestAnimationFrame(render);
+        connect();
+    </script>
+</body>
+</html>

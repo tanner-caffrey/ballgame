@@ -1,0 +1,18 @@
+name: "Home"
+color: "#5b8dd9"
+
+agent:
+  type: heuristic
+  # For external agents (future):
+  # type: external
+  # url: ws://localhost:9001
+
+adapter:
+  type: passthrough
+  # Future options:
+  # state_format: json | tensor | text
+  # intellect: 1.0        # 0.0-1.0, affects field of view / noise
+  # noise: 0.0            # positional noise added to state
+
+# Path to roster YAML (relative to this file, or absolute).
+roster: ../rosters/home.yaml

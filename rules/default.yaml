@@ -1,0 +1,14 @@
+field:
+  cols: 21
+  rows: 13
+  goal_width: 3
+
+teams:
+  players_per_team: 3
+
+game:
+  turns: 300
+  turn_time_ms: 1000
+  action_timeout_ms: 800
+  kick_distance: 5
+  points_per_goal: 1

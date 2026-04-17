@@ -1,0 +1,20 @@
+# Home team roster
+# Stats are on a 1-5 scale, with 3 being baseline/average.
+#   speed        — tiebreaker on move conflicts
+#   energy       — how many actions per turn (future)
+#   strength     — scales kick distance (3 = baseline)
+#   coordination — kick accuracy/drift (future)
+#   intellect    — perception/field of view (future)
+
+players:
+  - id: home_0
+    name: "Marigold Pepper"
+    stats: { speed: 4, energy: 3, strength: 2, coordination: 5, intellect: 3 }
+
+  - id: home_1
+    name: "Tuesday Bramble"
+    stats: { speed: 2, energy: 5, strength: 5, coordination: 2, intellect: 3 }
+
+  - id: home_2
+    name: "Echo Halfpenny"
+    stats: { speed: 3, energy: 3, strength: 3, coordination: 4, intellect: 5 }

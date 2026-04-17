@@ -1,0 +1,15 @@
+# Away team roster
+# Stats are on a 1-5 scale, with 3 being baseline/average.
+
+players:
+  - id: away_0
+    name: "Captain Fogbank"
+    stats: { speed: 5, energy: 2, strength: 3, coordination: 3, intellect: 2 }
+
+  - id: away_1
+    name: "Lamplight Crow"
+    stats: { speed: 3, energy: 4, strength: 4, coordination: 3, intellect: 3 }
+
+  - id: away_2
+    name: "Seven Umbrellas"
+    stats: { speed: 2, energy: 3, strength: 5, coordination: 4, intellect: 4 }
